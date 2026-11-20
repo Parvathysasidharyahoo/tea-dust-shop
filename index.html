@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chaiwala Dust Co. — CTC Tea Dust Online</title>
+  <meta name="description" content="Strong, fresh CTC tea dust from Assam, Nilgiri, Darjeeling and Kenya.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a href="#" class="brand" aria-label="Chaiwala Dust Co. home">
+        <span class="brand-mark" aria-hidden="true">☕</span>
+        <span>Chaiwala <b>Dust Co.</b></span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#shop">Shop</a>
+        <a href="#about">About</a>
+      </nav>
+      <button class="cart-btn" id="cartBtn" aria-label="Open cart" data-testid="cart-button">
+        <span aria-hidden="true">🛒</span> Cart <span class="badge" id="cartCount" data-testid="cart-count">0</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="wrap hero-inner">
+      <div class="hero-text">
+        <p class="eyebrow">Garden-fresh CTC tea dust</p>
+        <h1>Strong chai starts with the right dust.</h1>
+        <p>Bold, quick-brewing tea dust from India's and Kenya's best estates — packed fresh, delivered across India.</p>
+        <a href="#shop" class="btn btn-primary">Shop tea dust</a>
+        <ul class="perks">
+          <li>Free shipping over ₹999</li>
+          <li>Packed within 7 days of auction</li>
+          <li>Cash on delivery</li>
+        </ul>
+      </div>
+      <img class="hero-img" src="images/hero.jpg" alt="Several bowls of loose tea around a cup of brewed tea">
+    </div>
+  </section>
+
+  <main id="shop" class="wrap">
+    <div class="toolbar">
+      <h2>Our tea dust</h2>
+      <div class="filters">
+        <label class="search">
+          <span class="sr-only">Search products</span>
+          <input type="search" id="search" placeholder="Search tea dust…" data-testid="search-input">
+        </label>
+        <label>
+          <span class="sr-only">Filter by type</span>
+          <select id="typeFilter" data-testid="type-filter">
+            <option value="all">All types</option>
+            <option value="black">Black CTC</option>
+            <option value="spiced">Spiced</option>
+            <option value="green">Green</option>
+            <option value="bulk">Bulk / Hotel</option>
+          </select>
+        </label>
+        <label>
+          <span class="sr-only">Sort</span>
+          <select id="sort" data-testid="sort-select">
+            <option value="featured">Featured</option>
+            <option value="price-asc">Price: low to high</option>
+            <option value="price-desc">Price: high to low</option>
+            <option value="name">Name A–Z</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <p class="result-count" id="resultCount" aria-live="polite"></p>
+    <div class="grid" id="grid" data-testid="product-grid"></div>
+    <p class="empty" id="empty" hidden>No tea dust matches your search.</p>
+  </main>
+
+  <section id="about" class="about">
+    <div class="wrap about-grid">
+      <div><h3>What is tea dust?</h3><p>The finest grade from the CTC (crush-tear-curl) process. Tiny particles brew in under a minute and give a dark, strong cup that stands up to milk and sugar.</p></div>
+      <div><h3>How to brew</h3><p>1 tsp per cup. Boil with water, add milk, simmer 2–3 minutes, strain. Add ginger or cardamom if you like.</p></div>
+      <div><h3>Freshness promise</h3><p>Sealed in food-grade, foil-lined pouches. Not happy with the cup? We'll replace it.</p></div>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <p>© 2026 Chaiwala Dust Co. — a demo storefront. No real orders are taken.</p>
+      <p><a href="CREDITS.md">Image credits</a> (Wikimedia Commons)</p>
+    </div>
+  </footer>
+
+  <!-- Cart drawer -->
+  <div class="overlay" id="overlay" hidden></div>
+  <aside class="drawer" id="drawer" aria-label="Shopping cart" aria-hidden="true" data-testid="cart-drawer">
+    <div class="drawer-head">
+      <h2>Your cart</h2>
+      <button class="icon-btn" id="closeCart" aria-label="Close cart">✕</button>
+    </div>
+    <div class="drawer-body" id="cartItems" data-testid="cart-items"></div>
+    <div class="drawer-foot" id="cartFoot">
+      <div class="row"><span>Subtotal</span><span id="subtotal" data-testid="subtotal">₹0</span></div>
+      <div class="row"><span>Shipping</span><span id="shipping" data-testid="shipping">₹0</span></div>
+      <div class="row total"><span>Total</span><span id="total" data-testid="total">₹0</span></div>
+      <button class="btn btn-primary full" id="checkoutBtn" data-testid="checkout-button">Checkout</button>
+      <button class="btn btn-link full" id="clearCart">Clear cart</button>
+    </div>
+  </aside>
+
+  <!-- Checkout modal -->
+  <dialog id="checkout" data-testid="checkout-dialog">
+    <form id="checkoutForm" novalidate>
+      <h2>Checkout</h2>
+      <p class="note">Demo only — no payment is taken and nothing is shipped.</p>
+      <label>Full name<input name="name" required autocomplete="name"></label>
+      <label>Phone<input name="phone" required pattern="[0-9]{10}" inputmode="numeric" placeholder="10-digit mobile"></label>
+      <label>Address<textarea name="address" required rows="2"></textarea></label>
+      <label>PIN code<input name="pin" required pattern="[0-9]{6}" inputmode="numeric"></label>
+      <fieldset>
+        <legend>Payment</legend>
+        <label class="inline"><input type="radio" name="pay" value="cod" checked> Cash on delivery</label>
+        <label class="inline"><input type="radio" name="pay" value="upi"> UPI (mock)</label>
+      </fieldset>
+      <p class="form-error" id="formError" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-link" id="cancelCheckout">Cancel</button>
+        <button type="submit" class="btn btn-primary" data-testid="place-order">Place order · <span id="checkoutTotal">₹0</span></button>
+      </div>
+    </form>
+    <div id="confirmation" hidden data-testid="order-confirmation">
+      <h2>Order placed 🎉</h2>
+      <p>Order <b id="orderId"></b> confirmed. (This is a demo — nothing will be shipped.)</p>
+      <div class="dialog-actions"><button class="btn btn-primary" id="doneBtn">Continue shopping</button></div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
