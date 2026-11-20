@@ -1,6 +1,6 @@
 # Chaiwala Dust Co. — tea dust storefront (demo)
 
-A static, single-page e-commerce demo for CTC tea dust: product grid, search/filter/sort, cart drawer saved in localStorage, and a mock checkout (no real payments).
+A static, single-page e-commerce demo for CTC tea dust: product grid, search/filter/sort, TeaBag (cart) drawer saved in localStorage, and a mock checkout (no real payments).
 
 Plain HTML/CSS/JS — no build step.
 

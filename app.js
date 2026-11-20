@@ -91,7 +91,7 @@ function cardEl(p) {
       <div class="sizes" role="group" aria-label="Pack size"></div>
       <div class="buy-row">
         <div class="price" data-testid="price"></div>
-        <button class="btn btn-primary" data-testid="add-to-cart">Add to cart</button>
+        <button class="btn btn-primary" data-testid="add-to-cart">Add to TeaBag</button>
       </div>
     </div>`;
   const img = el.querySelector("img");
@@ -133,7 +133,7 @@ function renderCart() {
 
   const box = $("#cartItems");
   if (!cart.length) {
-    box.innerHTML = `<p class="cart-empty">Your cart is empty.<br>Add some tea dust to get brewing.</p>`;
+    box.innerHTML = `<p class="cart-empty">Your TeaBag is empty.<br>Add some tea dust to get brewing.</p>`;
     return;
   }
   box.replaceChildren(...cart.map((l) => {
