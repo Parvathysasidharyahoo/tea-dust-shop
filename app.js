@@ -91,7 +91,7 @@ function cardEl(p) {
       <div class="sizes" role="group" aria-label="Pack size"></div>
       <div class="buy-row">
         <div class="price" data-testid="price"></div>
-        <button class="btn btn-primary" data-testid="add-to-cart">Add to TeaBag</button>
+        <button type="button" class="btn btn-primary teabag-add-btn" data-testid="teabag-add-btn">Add to TeaBag</button>
       </div>
     </div>`;
   const img = el.querySelector("img");
@@ -116,7 +116,9 @@ function cardEl(p) {
     sizesEl.append(b);
   });
   updatePrice();
-  el.querySelector("[data-testid=add-to-cart]").addEventListener("click", () => addToCart(p.id, selectedSize[p.id]));
+  const addBtn = el.querySelector(".teabag-add-btn");
+  addBtn.id = "teabag-add-" + p.id;
+  addBtn.addEventListener("click", () => addToCart(p.id, selectedSize[p.id]));
   return el;
 }
 
