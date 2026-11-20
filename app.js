@@ -91,7 +91,7 @@ function cardEl(p) {
       <div class="sizes" role="group" aria-label="Pack size"></div>
       <div class="buy-row">
         <div class="price" data-testid="price"></div>
-        <button type="button" class="btn btn-primary teabag-add-btn" data-testid="teabag-add-btn">Add to TeaBag</button>
+        <button type="button" class="btn btn-primary teabag-add-btn" data-testid="teabag-add-btn">Add to CoffeeBag</button>
       </div>
     </div>`;
   const img = el.querySelector("img");
