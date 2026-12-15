@@ -1,15 +1,20 @@
 """TeaBot API - REST API for the Chaiwala Dust Co. demo shop.
 
-Every endpoint except /health needs the header  X-API-Key: <key>.
+Every endpoint except /health and /public/* needs the header  X-API-Key: <key>.
 Keys come from the TEABOT_API_KEYS environment variable (comma-separated).
+/public/* is for the shop's chat widget: no key, but the request must come from an
+allowed origin and each client IP is rate limited.
 """
 
 import os
 import secrets
+import threading
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from typing import List, Literal, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
@@ -51,11 +56,14 @@ app = FastAPI(
                 f"Send your key in the `{API_KEY_HEADER}` header. Data is kept in memory only.",
     lifespan=lifespan,
 )
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("TEABOT_ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+SOURCE_HEADER = "X-TeaBot-Source"
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in os.environ.get("TEABOT_ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()],
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=[API_KEY_HEADER, "Content-Type"],
+    expose_headers=[SOURCE_HEADER],
 )
 
 store = Store()
@@ -68,6 +76,34 @@ def require_api_key(key: Optional[str] = Depends(api_key_scheme)) -> None:
         raise HTTPException(401, f"Missing {API_KEY_HEADER} header.", headers={"WWW-Authenticate": "ApiKey"})
     if not any(secrets.compare_digest(key.encode(), k.encode()) for k in configured_keys()):
         raise HTTPException(401, "Invalid API key.", headers={"WWW-Authenticate": "ApiKey"})
+
+
+_hits: dict = {}  # client ip -> deque of request times (monotonic seconds)
+_hits_lock = threading.Lock()
+
+
+def public_guard(request: Request) -> None:
+    """For /public/*: only allowed browser origins, and a per-IP request limit.
+
+    The Origin check stops other websites from using the API from their pages. It is not
+    authentication: a script outside a browser can send any Origin header.
+    """
+    origin = request.headers.get("origin")
+    if origin not in ALLOWED_ORIGINS:
+        raise HTTPException(403, "Origin not allowed. Public endpoints are for the shop page only.")
+    limit = int(os.environ.get("TEABOT_PUBLIC_RATE_PER_MIN", "30"))
+    ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    with _hits_lock:
+        q = _hits.setdefault(ip, deque())
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= limit:
+            raise HTTPException(429, f"Too many requests: limit is {limit} per minute.", headers={"Retry-After": "60"})
+        q.append(now)
+        if len(_hits) > 50_000:  # drop idle IPs so memory stays bounded
+            for k in [k for k, v in _hits.items() if not v]:
+                del _hits[k]
 
 
 @app.exception_handler(StoreError)
@@ -98,8 +134,22 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=200, examples=["add masala 1kg 2"])
 
 
+class BagLine(BaseModel):
+    product_id: str
+    size_g: SizeG
+    qty: int = Field(ge=1, le=99)
+
+
+class PublicChatRequest(ChatRequest):
+    bag: Optional[List[BagLine]] = Field(
+        None, max_length=50,
+        description="The page's current TeaBag. When sent, it replaces the session's TeaBag before the message "
+                    "is handled, so the page and the server agree. Prices always come from the server.")
+
+
 SessionId = Path(pattern=r"^s_[A-Za-z0-9_-]{8,40}$", description="From POST /sessions")
 auth = [Depends(require_api_key)]
+public = [Depends(public_guard)]
 
 
 # ---------- endpoints ----------
@@ -164,6 +214,22 @@ def get_order(order_id: str):
 
 
 @app.post("/sessions/{session_id}/chat", tags=["chat"], dependencies=auth)
-def chat(body: ChatRequest, session_id: str = SessionId):
+def chat(body: ChatRequest, response: Response, session_id: str = SessionId):
     reply = bot.reply(session_id, body.message)
-    return {"reply": reply, "bag": store.bag_view(session_id)}
+    response.headers[SOURCE_HEADER] = "api"
+    return {"reply": reply, "bag": store.bag_view(session_id), "source": "api"}
+
+
+# ---------- public endpoints for the shop's chat widget (no key) ----------
+@app.post("/public/sessions", status_code=201, tags=["public chat"], dependencies=public)
+def public_create_session():
+    return {"session_id": store.create_session()}
+
+
+@app.post("/public/sessions/{session_id}/chat", tags=["public chat"], dependencies=public)
+def public_chat(body: PublicChatRequest, response: Response, session_id: str = SessionId):
+    if body.bag is not None:
+        store.replace_bag(session_id, [line.model_dump() for line in body.bag])
+    reply = bot.reply(session_id, body.message)
+    response.headers[SOURCE_HEADER] = "api"
+    return {"reply": reply, "bag": store.bag_view(session_id), "source": "api"}

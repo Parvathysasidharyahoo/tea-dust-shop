@@ -1,7 +1,8 @@
 # TeaBot API
 
 A REST API for the Chaiwala Dust Co. demo shop: products, TeaBag, orders and the TeaBot chat.
-Built with FastAPI. Every endpoint except `/health` needs an API key in the `X-API-Key` header.
+Built with FastAPI. Every endpoint except `/health` and `/public/*` needs an API key in the `X-API-Key` header.
+The shop's chat widget (`bot.js`) uses the `/public/*` endpoints, which need no key.
 
 > Demo only. Data (sessions, TeaBags, orders) is kept in memory and is lost when the server stops.
 > No payment is taken.
@@ -43,7 +44,20 @@ the server refuses to start if none are set.
 | DELETE | `/sessions/{sid}/bag` | Empty the TeaBag | 200 |
 | POST | `/sessions/{sid}/orders` | Place order `{name, phone, address, pin, payment}` | 201 |
 | GET | `/orders/{order_id}` | Look up an order | 200 |
-| POST | `/sessions/{sid}/chat` | Send a TeaBot command `{message}`, returns `{reply, bag}` | 200 |
+| POST | `/sessions/{sid}/chat` | Send a TeaBot command `{message}`, returns `{reply, bag, source}` | 200 |
+
+### Public endpoints (for the shop page, no key)
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| POST | `/public/sessions` | Start a chat session | 201 |
+| POST | `/public/sessions/{sid}/chat` | `{message, bag?}` - `bag` is the page's TeaBag; it replaces the session's TeaBag first | 200 |
+
+They only accept requests whose `Origin` header is in `TEABOT_ALLOWED_ORIGINS` (`403` otherwise) and
+allow `TEABOT_PUBLIC_RATE_PER_MIN` requests per client IP per minute (default 30, `429` when exceeded).
+The Origin check stops other websites using the API from their pages; it is not authentication.
+
+Every chat reply carries `"source": "api"` and the response header `X-TeaBot-Source: api`.
 
 Errors: `401` missing or wrong key · `404` unknown product, session, bag line or order ·
 `409` order with an empty TeaBag · `422` invalid input (size not 250/500/1000, qty outside 1-99,
@@ -62,6 +76,27 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/sessions/$sid/chat" -
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/sessions/$sid/bag" -Headers $h
 ```
 
+## How the shop page finds the API
+
+`bot.js` picks the API address in this order:
+1. `?api=<url>` in the page address (`?api=` with no value turns the API off: browser-only mode)
+2. `http://127.0.0.1:8000` when the page itself is on `localhost` / `127.0.0.1`
+3. the `<meta name="teabot-api" content="...">` tag in `index.html` (set it to your Render URL)
+
+If the API cannot be reached, the chat answers from `bot.js` in the browser and shows "Offline mode".
+Each bot message has `data-source="api"` or `data-source="local"`, and `TeaBot.mode()` returns the current mode.
+
+## Deploy on Render
+
+Web Service, root directory `api`, build `pip install -r requirements.txt`, start command:
+
+```
+uvicorn teabot_api.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips "*"
+```
+
+`--forwarded-allow-ips "*"` makes the per-IP limit see each visitor's real IP behind Render's proxy.
+Environment: `TEABOT_API_KEYS`, `TEABOT_ALLOWED_ORIGINS`, optionally `TEABOT_PUBLIC_RATE_PER_MIN`.
+
 ## Tests
 
 ```powershell
@@ -69,8 +104,8 @@ cd api
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-21 tests cover authentication, products, TeaBag maths and shipping, input validation,
-orders and the chat checkout flow.
+30 tests cover authentication, products, TeaBag maths and shipping, input validation,
+orders, the chat checkout flow, and the public endpoints (origin check, rate limit, TeaBag sync).
 
 ## Security notes
 
@@ -78,5 +113,5 @@ orders and the chat checkout flow.
   not from the public web page.
 - CORS allows `http://localhost:8080` and the GitHub Pages site by default
   (`TEABOT_ALLOWED_ORIGINS` to change).
-- Not production-ready: no rate limiting, no persistent storage, keys are compared from an
+- Not production-ready: the rate limit is per server process and in memory, no persistent storage, keys are compared from an
   environment variable rather than a key store.

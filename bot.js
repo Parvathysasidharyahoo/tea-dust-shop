@@ -200,7 +200,7 @@
   panel.dataset.testid = "bot-panel";
   panel.setAttribute("aria-label", "TeaBot chat");
   panel.innerHTML = `
-    <header class="bot-head"><b>TeaBot ☕</b><span>Shop by chat</span>
+    <header class="bot-head"><b>TeaBot ☕</b><span id="botMode" data-testid="bot-mode">Shop by chat</span>
       <button class="icon-btn" id="botClose" aria-label="Close chat" data-testid="bot-close">✕</button></header>
     <div class="bot-log" id="botLog" role="log" aria-live="polite" data-testid="bot-log"></div>
     <div class="bot-chips" id="botChips"></div>
@@ -213,21 +213,106 @@
   const log = panel.querySelector("#botLog");
   const input = panel.querySelector("#botInput");
 
-  function say(text, from) {
+  // source: "api" (answered by the TeaBot API), "local" (answered in the browser), "system"
+  function say(text, from, source) {
     const msg = document.createElement("div");
     msg.className = `bot-msg ${from}`;
     msg.dataset.testid = "bot-message";
     msg.dataset.from = from;
+    if (source) msg.dataset.source = source;
     msg.textContent = text;
     log.append(msg);
     log.scrollTop = log.scrollHeight;
+    return msg;
   }
 
-  function send(text) {
-    if (!text.trim()) return;
-    say(text.trim(), "user");
-    say(reply(text), "bot");
+  // ---------- TeaBot API connection ----------
+  // Which API to use: ?api=<url> in the page address wins (?api= with no value = browser only);
+  // on localhost the local API; otherwise the <meta name="teabot-api"> URL in index.html.
+  const param = new URLSearchParams(location.search).get("api");
+  const isLocalPage = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const metaUrl = document.querySelector('meta[name="teabot-api"]')?.content || "";
+  const API_URL = (param !== null ? param : isLocalPage ? "http://127.0.0.1:8000" : metaUrl).replace(/\/+$/, "");
+  const SESSION_KEY = "teabot-api-session";
+  const modeEl = panel.querySelector("#botMode");
+  let mode = API_URL ? "api" : "local";
+
+  function setMode(m) {
+    mode = m;
+    modeEl.textContent = m === "api" ? "● Connected to server" : "○ Offline mode";
+    panel.dataset.mode = m;
   }
+
+  async function post(path, body, timeoutMs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(API_URL + path, {
+        method: "POST", signal: ctrl.signal,
+        headers: { "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await r.json().catch(() => ({}));
+      return { status: r.status, data };
+    } finally { clearTimeout(timer); }
+  }
+
+  async function apiSession(forceNew) {
+    let sid = null;
+    try { sid = forceNew ? null : sessionStorage.getItem(SESSION_KEY); } catch { /* storage blocked */ }
+    if (sid) return sid;
+    const r = await post("/public/sessions", null, 70000); // first call may wake a sleeping Render server
+    if (r.status !== 201) throw new Error("session " + r.status);
+    try { sessionStorage.setItem(SESSION_KEY, r.data.session_id); } catch { /* storage blocked */ }
+    return r.data.session_id;
+  }
+
+  async function apiReply(text) {
+    const bag = cart.map((l) => ({ product_id: l.id, size_g: l.size, qty: l.qty }));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const sid = await apiSession(attempt > 0);
+      const r = await post(`/public/sessions/${sid}/chat`, { message: text.slice(0, 200), bag }, 70000);
+      if (r.status === 404 && /Session/.test(r.data.detail || "")) continue; // server restarted: new session
+      if (r.status !== 200) throw new Error(r.data.detail || "HTTP " + r.status);
+      return r.data;
+    }
+    throw new Error("session lost");
+  }
+
+  // Make the page's TeaBag match what the server says
+  function syncCart(serverBag) {
+    cart = serverBag.items.filter((i) => byId[i.product_id])
+      .map((i) => ({ id: i.product_id, size: i.size_g, qty: i.qty }));
+    commit();
+  }
+
+  let busy = false;
+  const sendBtn = panel.querySelector("#botSend");
+  async function send(text) {
+    if (!text.trim() || busy) return;
+    say(text.trim(), "user");
+    if (mode !== "api") { say(reply(text), "bot", "local"); return; }
+
+    busy = true; sendBtn.disabled = true;
+    const pending = say("…", "bot", "pending");
+    const slow = setTimeout(() => { pending.textContent = "Waking up the TeaBot server… (can take up to a minute)"; }, 3000);
+    try {
+      const data = await apiReply(text);
+      pending.textContent = data.reply;
+      pending.dataset.source = "api";
+      syncCart(data.bag);
+    } catch (err) {
+      setMode("local");
+      pending.textContent = `${reply(text)}\n\n(TeaBot server unavailable — answered in offline mode.)`;
+      pending.dataset.source = "local";
+      console.warn("TeaBot API unavailable, using offline mode:", err);
+    } finally {
+      clearTimeout(slow);
+      busy = false; sendBtn.disabled = false;
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+  setMode(mode);
 
   ["types", "price assam", "add masala 500g", "bag", "checkout", "help"].forEach((c) => {
     const chip = document.createElement("button");
@@ -244,7 +329,7 @@
     launcher.setAttribute("aria-expanded", String(open));
     launcher.hidden = open;
     if (open) {
-      if (!greeted) { say("Hi! I'm TeaBot ☕ Ask me about tea dust types and prices, or add to your TeaBag.\nType help for commands.", "bot"); greeted = true; }
+      if (!greeted) { say("Hi! I'm TeaBot ☕ Ask me about tea dust types and prices, or add to your TeaBag.\nType help for commands.", "bot", "system"); greeted = true; }
       input.focus();
     } else launcher.focus();
   }
@@ -257,6 +342,9 @@
     input.value = "";
   });
 
-  // Exposed for automated tests: TeaBot.reply("price assam")
-  window.TeaBot = { reply, open: () => toggle(true), close: () => toggle(false) };
+  // Exposed for automated tests: TeaBot.reply("price assam") is the offline (browser) reply
+  window.TeaBot = {
+    reply, open: () => toggle(true), close: () => toggle(false),
+    mode: () => mode, apiUrl: API_URL,
+  };
 })();

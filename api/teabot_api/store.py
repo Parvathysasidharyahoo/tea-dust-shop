@@ -92,6 +92,18 @@ class Store:
             s["bag"] = keep
             return self.bag_view(sid)
 
+    def replace_bag(self, sid: str, lines: List[dict]) -> dict:
+        """Set the whole TeaBag (used by the shop page to sync its TeaBag). Duplicate lines are merged."""
+        with self._lock:
+            merged: Dict[tuple, int] = {}
+            for line in lines:
+                if line["product_id"] not in BY_ID:
+                    raise StoreError(404, f"Product '{line['product_id']}' not found.")
+                key = (line["product_id"], line["size_g"])
+                merged[key] = min(MAX_QTY, merged.get(key, 0) + line["qty"])
+            self.session(sid)["bag"] = [{"product_id": p, "size_g": g, "qty": q} for (p, g), q in merged.items()]
+            return self.bag_view(sid)
+
     def clear(self, sid: str) -> dict:
         with self._lock:
             self.session(sid)["bag"] = []
