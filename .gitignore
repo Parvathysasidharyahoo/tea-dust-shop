@@ -2,3 +2,9 @@
 sample_bot.py
 benchmark_set.csv
 bot.log
+
+# TeaBot API
+api/.venv/
+api/.env
+__pycache__/
+.pytest_cache/
