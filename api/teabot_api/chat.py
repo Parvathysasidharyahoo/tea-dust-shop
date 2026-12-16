@@ -5,6 +5,7 @@ from typing import Optional
 
 from .catalog import PRODUCTS, SIZES, TYPE_NAMES, inr, size_label
 from .store import Store, StoreError
+from .style import OFF, Style
 
 TYPE_WORDS = {
     "black": "black", "ctc": "black", "spiced": "spiced", "spice": "spiced", "masala": "spiced",
@@ -20,6 +21,7 @@ HELP = "\n".join([
     "• remove <tea> [size] - e.g. remove kenyan",
     "• clear - empty your TeaBag",
     "• checkout - place a demo order",
+    "• recommend [type] - let me pick a tea for you",
     "Sizes: 250g, 500g, 1kg (default 500g). Quantity default is 1.",
 ])
 
@@ -75,18 +77,47 @@ class TeaBot:
         self.store = store
 
     # ---------- replies ----------
-    def list_types(self, text: str) -> str:
-        wanted = next((TYPE_WORDS[w] for w in norm(text).split(" ") if w in TYPE_WORDS), None)
-        items = [p for p in PRODUCTS if not wanted or p["type"] == wanted]
-        head = f"{TYPE_NAMES[wanted]} tea dust:" if wanted else f"We have {len(items)} kinds of tea dust:"
+    @staticmethod
+    def wanted_type(text: str) -> Optional[str]:
+        return next((TYPE_WORDS[w] for w in norm(text).split(" ") if w in TYPE_WORDS), None)
+
+    def list_types(self, text: str, st: Style = OFF) -> str:
+        wanted = self.wanted_type(text)
+        items = st.shuffled([p for p in PRODUCTS if not wanted or p["type"] == wanted])
+        count = len(items)
+        if len(items) > 1 and st.inject_fault("types: one product left out of the list"):
+            items.pop(st.rng.randrange(len(items)))
+        head = (f"{TYPE_NAMES[wanted]} tea dust:" if wanted
+                else st.pick([f"We have {count} kinds of tea dust:", f"Here are our {count} tea dusts:",
+                              f"{count} tea dusts to choose from:"]))
         lines = [f"• {p['name']} ({TYPE_NAMES[p['type']]}) - from {inr(p['prices'][250])} for 250g" for p in items]
-        return "\n".join([head, *lines, "Try: price <tea> or add <tea> 500g"])
+        return "\n".join([head, *lines, st.pick(["Try: price <tea> or add <tea> 500g",
+                                                  "Ask me: price <tea>, or add <tea> 500g",
+                                                  "Want one? Type add <tea> 500g"])])
 
     @staticmethod
-    def price_of(p: dict) -> str:
-        sizes = [f"• {size_label(g)}: {inr(p['prices'][g])}" for g in SIZES]
-        return "\n".join([f"{p['name']} - {p['origin']}", p["description"], *sizes,
-                          f"Add it with: add {p['aliases'][0]} 500g"])
+    def price_of(p: dict, st: Style = OFF) -> str:
+        prices = dict(p["prices"])
+        if st.inject_fault(f"price: 1 kg shown at the 500 g price for {p['id']}"):
+            prices[1000] = prices[500]
+        alias = p["aliases"][0]
+        head = st.pick([f"{p['name']} - {p['origin']}", f"Here's {p['name']} from {p['origin']}:",
+                        f"{p['name']} ({p['origin']}) - good choice!"])
+        size_fmt = st.pick(["• {label}: {price}", "• {label} costs {price}", "• {price} for {label}"])
+        sizes = [size_fmt.format(label=size_label(g), price=inr(prices[g])) for g in SIZES]
+        out = [head, p["description"], *sizes,
+               st.pick([f"Add it with: add {alias} 500g", f"Want some? Type: add {alias} 500g",
+                        f"To buy: add {alias} 500g"])]
+        if st.maybe(0.3):
+            out.append("Tip: shipping is free on orders from ₹999.")
+        return "\n".join(out)
+
+    def recommend(self, text: str, st: Style = OFF) -> str:
+        wanted = self.wanted_type(text)
+        p = st.pick([p for p in PRODUCTS if not wanted or p["type"] == wanted])
+        intro = st.pick(["I'd recommend", "You might like", "Try"])
+        return (f"{intro} {p['name']} - {p['description']}\n"
+                f"From {inr(p['prices'][250])} for 250g. Type: add {p['aliases'][0]} 500g")
 
     def bag_summary(self, sid: str, with_hint: bool = True) -> str:
         bag = self.store.bag_view(sid)
@@ -137,7 +168,7 @@ class TeaBot:
                 f"Payment: {d['payment'].upper()} · Total {inr(total)}\nType yes to place the order or cancel.")
 
     # ---------- router ----------
-    def reply(self, sid: str, message: str) -> str:
+    def reply(self, sid: str, message: str, st: Style = OFF) -> str:
         chat = self.store.session(sid)["chat"]
         raw = message.strip()
         t = norm(raw)
@@ -152,12 +183,17 @@ class TeaBot:
 
         cmd = t.split(" ")[0]
         if re.fullmatch(r"hi|hello|hey|namaste", cmd):
-            return ("Hi! I'm TeaBot ☕ I can show tea dust types and prices, fill your TeaBag and place an order.\n"
-                    "Type help for commands.")
+            return st.pick([
+                "Hi! I'm TeaBot ☕ I can show tea dust types and prices, fill your TeaBag and place an order.\n"
+                "Type help for commands.",
+                "Hello! TeaBot here ☕ Ask me for prices, add tea to your TeaBag, or check out. Type help.",
+                "Namaste! ☕ I'm TeaBot. Type types to see our tea dust, or help for all commands."])
         if re.fullmatch(r"help|commands", cmd):
             return HELP
         if re.fullmatch(r"types?|list|menu|products|catalog|show", cmd) and not re.search(r"\b(bag|cart)\b", t):
-            return self.list_types(t)
+            return self.list_types(t, st)
+        if re.fullmatch(r"recommend|suggest|recommendation", cmd):
+            return self.recommend(t, st)
         if re.fullmatch(r"bag|teabag|cart|basket", cmd) or re.search(r"\b(my|show) (bag|teabag|cart)\b", t):
             return self.bag_summary(sid)
         if re.fullmatch(r"clear|empty", cmd):
@@ -175,8 +211,14 @@ class TeaBot:
             if not 1 <= qty <= 99:
                 return "Quantity must be between 1 and 99."
             bag = self.store.add_item(sid, p["id"], size, qty)
-            return (f"Added {qty} × {p['name']} ({size_label(size)}) - {inr(p['prices'][size] * qty)}.\n"
-                    f"TeaBag total: {inr(bag['total'])}. Type bag or checkout.")
+            name, amount, total = f"{p['name']} ({size_label(size)})", inr(p["prices"][size] * qty), inr(bag["total"])
+            first = st.pick([f"Added {qty} × {name} - {amount}.",
+                             f"Done! {qty} × {name} is in your TeaBag - {amount}.",
+                             f"{name} × {qty} added for {amount}."])
+            second = st.pick([f"TeaBag total: {total}. Type bag or checkout.",
+                              f"Your TeaBag now totals {total}.",
+                              f"TeaBag total is now {total} - type checkout when ready."])
+            return f"{first}\n{second}"
 
         if cmd in ("remove", "delete", "del"):
             p = find_product(t)
@@ -191,11 +233,13 @@ class TeaBot:
 
         if cmd in ("price", "cost", "rate", "how") or re.search(r"\b(price|cost|rate|how much)\b", t):
             p = find_product(t)
-            return self.price_of(p) if p else "Which tea? e.g. price darjeeling. Type types to see them all."
+            return self.price_of(p, st) if p else "Which tea? e.g. price darjeeling. Type types to see them all."
 
         p = find_product(t)
         if p:
-            return self.price_of(p)
+            return self.price_of(p, st)
         if any(w in TYPE_WORDS for w in t.split(" ")):
-            return self.list_types(t)
-        return "Sorry, I didn't get that. Type help to see the commands."
+            return self.list_types(t, st)
+        return st.pick(["Sorry, I didn't get that. Type help to see the commands.",
+                        "Hmm, I don't understand that one. Type help for what I can do.",
+                        "I'm not sure what you mean. Try: types, price assam, or help."])

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from .catalog import PRODUCTS, get_product, public_product
 from .chat import TeaBot
+from .style import Style
 from .store import Store, StoreError
 
 API_KEY_HEADER = "X-API-Key"
@@ -134,6 +135,14 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=200, examples=["add masala 1kg 2"])
 
 
+class VariedChatRequest(ChatRequest):
+    variation: Optional[bool] = Field(
+        None, description="Non-deterministic replies on/off for this request. Omit to use TEABOT_VARIATION (default off).")
+    seed: Optional[int] = Field(
+        None, ge=0, le=2**31 - 1,
+        description="Replay a varied reply: the same seed, message and TeaBag give the same reply.")
+
+
 class BagLine(BaseModel):
     product_id: str
     size_g: SizeG
@@ -214,13 +223,15 @@ def get_order(order_id: str):
 
 
 @app.post("/sessions/{session_id}/chat", tags=["chat"], dependencies=auth)
-def chat(body: ChatRequest, response: Response, session_id: str = SessionId):
-    reply = bot.reply(session_id, body.message)
+def chat(body: VariedChatRequest, response: Response, session_id: str = SessionId):
+    st = Style.for_request(body.variation, body.seed)
+    reply = bot.reply(session_id, body.message, st)
+    st.delay()
     response.headers[SOURCE_HEADER] = "api"
-    return {"reply": reply, "bag": store.bag_view(session_id), "source": "api"}
+    return {"reply": reply, "bag": store.bag_view(session_id), "source": "api", "variation": st.report()}
 
 
-class OneCallChat(ChatRequest):
+class OneCallChat(VariedChatRequest):
     session_id: Optional[str] = Field(
         None, pattern=r"^s_[A-Za-z0-9_-]{8,40}$",
         description="Omit to start a new session; send the returned session_id to continue the conversation.")
@@ -230,9 +241,12 @@ class OneCallChat(ChatRequest):
 def one_call_chat(body: OneCallChat, response: Response):
     """Chat in one request (for evaluation tools): creates a session when none is given. Always 200 on success."""
     sid = body.session_id or store.create_session()
-    reply = bot.reply(sid, body.message)
+    st = Style.for_request(body.variation, body.seed)
+    reply = bot.reply(sid, body.message, st)
+    st.delay()
     response.headers[SOURCE_HEADER] = "api"
-    return {"reply": reply, "session_id": sid, "bag": store.bag_view(sid), "source": "api"}
+    return {"reply": reply, "session_id": sid, "bag": store.bag_view(sid), "source": "api",
+            "variation": st.report()}
 
 
 # ---------- public endpoints for the shop's chat widget (no key) ----------
@@ -245,6 +259,8 @@ def public_create_session():
 def public_chat(body: PublicChatRequest, response: Response, session_id: str = SessionId):
     if body.bag is not None:
         store.replace_bag(session_id, [line.model_dump() for line in body.bag])
-    reply = bot.reply(session_id, body.message)
+    st = Style.for_request()  # the shop page follows TEABOT_VARIATION
+    reply = bot.reply(session_id, body.message, st)
+    st.delay()
     response.headers[SOURCE_HEADER] = "api"
     return {"reply": reply, "bag": store.bag_view(session_id), "source": "api"}

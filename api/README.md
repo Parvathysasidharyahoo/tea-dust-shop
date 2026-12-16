@@ -77,6 +77,30 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/sessions/$sid/chat" -
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/sessions/$sid/bag" -Headers $h
 ```
 
+## Non-deterministic mode (for practising tests of non-deterministic agents)
+
+Off by default: replies are exactly the same every time. Turn it on per request on `/chat` and
+`/sessions/{sid}/chat` with `"variation": true`, or for every chat (including the shop page) with the
+environment variable `TEABOT_VARIATION=1`.
+
+```json
+{"message": "{{query}}", "variation": true}
+```
+
+When on, TeaBot:
+- picks one of several wordings, shuffles the `types` list, and sometimes adds a tip
+- answers `recommend [type]` with one of several valid teas
+- plants a **wrong fact** in about 5% of `price` / `types` replies (1 kg shown at the 500 g price,
+  or one product missing). Set the rate with `TEABOT_FAULT_RATE` (0-1)
+- waits a random 0-1.5 s (`TEABOT_MAX_DELAY_MS`)
+
+Prices, totals and orders in `bag` stay exact. Each response has
+`"variation": {"on": true, "seed": 123, "fault": null}`. `fault` names the planted error, if any, so you
+can check whether your tests caught it. Send `"seed": 123` again with the same message to replay a reply.
+
+`tests/test_variation.py` shows the testing patterns: invariants, repeat-and-threshold, seed replay,
+and measuring the fault rate.
+
 ## How the shop page finds the API
 
 `bot.js` picks the API address in this order:
@@ -105,8 +129,8 @@ cd api
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-33 tests cover authentication, products, TeaBag maths and shipping, input validation,
-orders, the chat checkout flow, and the public endpoints (origin check, rate limit, TeaBag sync).
+43 tests cover authentication, products, TeaBag maths and shipping, input validation,
+orders, the chat checkout flow, non-deterministic mode, and the public endpoints (origin check, rate limit, TeaBag sync).
 
 ## Security notes
 
