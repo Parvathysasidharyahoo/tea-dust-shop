@@ -220,6 +220,21 @@ def chat(body: ChatRequest, response: Response, session_id: str = SessionId):
     return {"reply": reply, "bag": store.bag_view(session_id), "source": "api"}
 
 
+class OneCallChat(ChatRequest):
+    session_id: Optional[str] = Field(
+        None, pattern=r"^s_[A-Za-z0-9_-]{8,40}$",
+        description="Omit to start a new session; send the returned session_id to continue the conversation.")
+
+
+@app.post("/chat", tags=["chat"], dependencies=auth)
+def one_call_chat(body: OneCallChat, response: Response):
+    """Chat in one request (for evaluation tools): creates a session when none is given. Always 200 on success."""
+    sid = body.session_id or store.create_session()
+    reply = bot.reply(sid, body.message)
+    response.headers[SOURCE_HEADER] = "api"
+    return {"reply": reply, "session_id": sid, "bag": store.bag_view(sid), "source": "api"}
+
+
 # ---------- public endpoints for the shop's chat widget (no key) ----------
 @app.post("/public/sessions", status_code=201, tags=["public chat"], dependencies=public)
 def public_create_session():

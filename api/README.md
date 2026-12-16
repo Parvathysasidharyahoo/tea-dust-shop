@@ -45,6 +45,7 @@ the server refuses to start if none are set.
 | POST | `/sessions/{sid}/orders` | Place order `{name, phone, address, pin, payment}` | 201 |
 | GET | `/orders/{order_id}` | Look up an order | 200 |
 | POST | `/sessions/{sid}/chat` | Send a TeaBot command `{message}`, returns `{reply, bag, source}` | 200 |
+| POST | `/chat` | One-call chat for evaluation tools: `{message, session_id?}`, returns `{reply, session_id, bag, source}`; creates a session if none given | 200 |
 
 ### Public endpoints (for the shop page, no key)
 
@@ -104,7 +105,7 @@ cd api
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-30 tests cover authentication, products, TeaBag maths and shipping, input validation,
+33 tests cover authentication, products, TeaBag maths and shipping, input validation,
 orders, the chat checkout flow, and the public endpoints (origin check, rate limit, TeaBag sync).
 
 ## Security notes
