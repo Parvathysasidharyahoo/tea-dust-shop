@@ -1,0 +1,32 @@
+JIRA-1 – Add tea dust to the TeaBag and see the correct totals
+
+As a shopper on the Chaiwala Dust Co. store,
+I want to add tea dust packs to my TeaBag and change their quantities
+so that I know exactly what I will pay before I check out.
+
+Where: the shop page (product cards) and the TeaBag drawer
+Who tests it: a guest shopper (no login on this site)
+
+Acceptance criteria
+1. Given I am on the shop page, when I choose a pack size (250 g, 500 g or 1 kg) on a product card and click "Add to TeaBag",
+   then the TeaBag count in the header increases by 1 and the TeaBag shows that product, size and price.
+2. Given the same product and size is already in my TeaBag, when I add it again,
+   then its quantity increases by 1 instead of a second line being added.
+3. Given an item is in my TeaBag, when I click "+" or "−" on its line,
+   then the quantity changes by 1 and the line total and the TeaBag totals update.
+4. Given an item has quantity 1, when I click "−",
+   then the item is removed from the TeaBag.
+5. Given my TeaBag subtotal is below ₹999, when I view the TeaBag,
+   then shipping is ₹60 and the total is subtotal + ₹60.
+6. Given my TeaBag subtotal is ₹999 or more, when I view the TeaBag,
+   then shipping is shown as "Free" and the total equals the subtotal.
+7. Given I have items in my TeaBag, when I reload the page,
+   then the same items and quantities are still in my TeaBag.
+
+Rules and limits
+- The quantity of one line can be at most 99.
+- Prices come from the product card for the chosen size, e.g. Assam CTC Dust 250 g = ₹140, 500 g = ₹270, 1 kg = ₹520.
+
+Not included
+- Checkout and placing the order.
+- The TeaBot chat.

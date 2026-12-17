@@ -8,3 +8,5 @@ api/.venv/
 api/.env
 __pycache__/
 .pytest_cache/
+datumo-course/
+.env
